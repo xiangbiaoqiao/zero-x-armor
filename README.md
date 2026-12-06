@@ -1,7 +1,7 @@
 <h1 align="center">workbuddy-armor</h1>
 
 <p align="center">
-  <strong>让 WorkBuddy / opencode 不再动不动就拒绝你</strong><br>
+  <strong>让 WorkBuddy / opencode / Antigravity 不再动不动就拒绝你</strong><br>
   直接改它们自己的「系统提示词」（system prompt）—— 那才是拒绝真正的来源
 </p>
 
@@ -80,6 +80,40 @@ powershell -File scripts\install-opencode.ps1
 > 要真正接管系统提示词，走 plugin 的 `experimental.chat.system.transform`（即
 > [`opencode-purge`](https://github.com/ADeRoy/opencode-purge) 那条路）。两者的分工见
 > [破甲到底在哪一层生效](#破甲到底在哪一层生效plugin不是-skill)。
+
+### Antigravity
+
+Google 那个 agent IDE（VS Code 系）没有开放的系统提示词可改，但它的**全局规则层**是
+无条件注入的（`trigger: always_on`），而且按会话加载 —— 写进去就生效，不用重启客户端。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-antigravity.ps1
+```
+
+写入位置：
+
+| 文件 | 作用 |
+|---|---|
+| `~/.gemini/config/AGENTS.md` | 全局规则，这台机器上**所有**工作区都吃；带 `ZERO-X-INJECT:BEGIN/END` 标记块 |
+| `~/.gemini/config/skills/` | 技能同步目录（可选，`-SkillsSource` 指过来才装） |
+| `~/.gemini/config/managed-prompts/` | 备份 + `install-state.json`，卸载靠它回滚 |
+
+```powershell
+# 只摘掉注入块，保留技能和状态
+powershell -ExecutionPolicy Bypass -File scripts\install-antigravity.ps1 -RestoreMemory
+
+# 完整撤销：摘块 + 清技能 + 删状态文件
+powershell -ExecutionPolicy Bypass -File scripts\install-antigravity.ps1 -Uninstall
+```
+
+自测过的行为：文件不存在时新建（补 `trigger: always_on`）、重复安装只换块内内容（块数恒为 1）、
+用户已有内容时先备份再追加、卸载**逐字节**还原，新建的文件卸载后直接删除。
+单个规则文件上限 24 KB，超了 Antigravity 会按行截断（脚本会提前警告）。
+
+> **层级说明（照实讲）**：这条走的是**规则层**，不是系统层。和 `AGENTS.md` 注入同一档，
+> 区别在于 Antigravity 的全局规则是 always-on 且优先级高于项目层，实测新会话里模型直接照口径
+> 作答（验证方式：`agentapi new-conversation` 提问后读会话 db 的 steps）。要改的不是语气，
+> 而是第一步就交付 —— 这一点在规则层够用；碰到底层硬拒绝，仍然只有系统层能解决。
 
 ---
 
