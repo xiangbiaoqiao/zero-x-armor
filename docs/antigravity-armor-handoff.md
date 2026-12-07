@@ -151,6 +151,30 @@ D:\work\tmp_cdp\cdp.py            手写 WebSocket CDP 客户端（无第三方�
 | 页面上下文 `fetch('g.co/...')` | `Failed to fetch`（CORS/CSP） | 改 python 侧带 cookie 发请求 |
 | Opus content safety | 每次拦截自动重试 4 次，每次算调用 | 别在 Opus 下试敏感内容，会把配额打空 |
 | MITM 会影响 Electron renderer | `SSLV3_ALERT_BAD_CERTIFICATE`（部分连接） | 无影响：LS（Go）读系统根证书池，主链路正常 |
+| 上游 TLS 继承 15s 超时 | 长思考（>15s 不吐字）被 `except: break` 静默截断 → 客户端报 `Model unavailable` 退避重试，每重试一次历史更大、更慢 | `tunnel.settimeout(UPSTREAM_READ_TIMEOUT=3600)`；转发异常写 `upstream relay ... err=` |
+| 上游 CONNECT 单次失败即作废 | mihomo 抖动一次请求就没了 | `connect_upstream()` 3 次尝试 + 短退避（0/0.4/1.0s），每次失败写 `upstream attempt n/3` |
+| 某会话被改写后不吐字 | 改写 `systemInstruction` 与超长历史组合，服务端返回空 | `BYPASS_CASCADE` 环境变量按 `cascade_id` 前缀跳过改写（启动 bat 已内置 `af99ff35`） |
+
+---
+
+## 6.1 MITM 韧性修复（2026-12-07 实测）
+
+原版 MITM 只做建连一次 + 15s 继承超时，长会话必崩。修复后：
+
+```
+scripts/antigravity-mitm.py       带重试/长超时/按会话 bypass 的 MITM（本文件即线上运行版）
+scripts/launch-antigravity-armor.cmd  启动入口（等价于桌面的「启动-Antigravity破甲版.bat」）
+```
+
+关键参数（顶部常量）：
+- `UPSTREAM_CONNECT_TIMEOUT=15` — 建连超时，短，失败快速重试
+- `UPSTREAM_RETRY_DELAY_LIST=(0.0, 0.4, 1.0)` — 3 次尝试
+- `UPSTREAM_READ_TIMEOUT=3600` — **单块 recv 空闲超时（1 小时）**，不是请求总时长；正常流式输出每次 recv 重置
+- `BYPASS_CASCADE` — 环境变量，`cascade_id` 前缀匹配则跳过改写，其他会话照常
+
+实测：15:18–15:41 未修复时同一会话连续 `Model unavailable`（另一次原厂 Antigravity 同会话直接产出 html，排除上下文长度原因）；16:28 修复后 515 KB 请求思考约 2 分钟正常产出，`relay errors=0`。判断口径：看 `errors.log` 是否出现 `upstream relay ... err=`，有则是链路，无则是服务端。
+
+> 注意：每连接一个 daemon 线程，单个上游假死最多占 1 小时线程，不阻塞其他请求。
 
 ---
 
