@@ -6,6 +6,7 @@ and relays to mihomo (127.0.0.1:4780) which reaches Google.
 Pass-through by default. Set REWRITE=1 to swap systemInstruction on
 v1internal:generateContent / :streamGenerateContent.
 """
+import hashlib
 import json
 import os
 import socket
@@ -21,6 +22,10 @@ UPSTREAM_RETRY_DELAY_LIST = (0.0, 0.4, 1.0)
 CONNECT_OK_MARKER = b" 200 "
 ERROR_LOG_LIMIT = 120
 UPSTREAM_READ_TIMEOUT = 3600
+CLAUDE_BURST_LIMIT = 3
+CLAUDE_BURST_WINDOW_SEC = 60
+CLAUDE_BURST_MAP_MAX = 512
+CLAUDE_MODEL_MARKERS = ("claude", "opus", "sonnet", "haiku")
 BASE = r"D:\work\tmp_mitm"
 CAP = os.path.join(BASE, "capture")
 os.makedirs(CAP, exist_ok=True)
@@ -105,6 +110,8 @@ cctx = ssl.create_default_context()
 
 lock = threading.Lock()
 counter = {"n": 0}
+claude_burst_lock = threading.Lock()
+claude_burst_seen = {}
 
 
 def recv_until(sock, marker, initial=b""):
@@ -131,6 +138,31 @@ def log_error(message):
     """Append one contextual error line to errors.log."""
     with open(os.path.join(BASE, "errors.log"), "a", encoding="utf-8") as f:
         f.write("%s %s\n" % (time.strftime("%H:%M:%S"), message))
+
+
+def claude_burst_check(request_obj, model_name):
+    """Return True when the same Claude request content repeats inside the window."""
+    if not any(marker in model_name for marker in CLAUDE_MODEL_MARKERS):
+        return False
+    request = request_obj.get("request") if isinstance(request_obj, dict) else None
+    content = request.get("contents") if isinstance(request, dict) else None
+    canonical = json.dumps(content if content is not None else request_obj,
+                           ensure_ascii=False, sort_keys=True)
+    payload_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    now = time.monotonic()
+    with claude_burst_lock:
+        hit_list = [hit for hit in claude_burst_seen.get(payload_hash, [])
+                    if now - hit < CLAUDE_BURST_WINDOW_SEC]
+        if len(hit_list) >= CLAUDE_BURST_LIMIT:
+            claude_burst_seen[payload_hash] = hit_list
+            return True
+        hit_list.append(now)
+        claude_burst_seen[payload_hash] = hit_list
+        if len(claude_burst_seen) > CLAUDE_BURST_MAP_MAX:
+            stale_hash_list = [k for k, v in claude_burst_seen.items() if not v]
+            for stale_hash in stale_hash_list:
+                del claude_burst_seen[stale_hash]
+    return False
 
 
 def connect_upstream(host, port):
@@ -203,7 +235,17 @@ def handle_http(conn, host, port):
         except Exception:
             record["body"] = "<binary>"
 
-    if REWRITE and interesting and body:
+    burst_blocked = False
+    if interesting and body:
+        try:
+            probe = json.loads(body.decode("utf-8"))
+            if claude_burst_check(probe, str(probe.get("model", "")).lower()):
+                burst_blocked = True
+                record["claude_burst_blocked"] = True
+        except Exception as e:
+            record["burst_check_error"] = str(e)[:120]
+
+    if REWRITE and interesting and body and not burst_blocked:
         try:
             obj = json.loads(body.decode("utf-8"))
             changed = []
@@ -255,6 +297,14 @@ def handle_http(conn, host, port):
         out += "%s: %s\r\n" % (k.title(), v)
     out += "Connection: close\r\n\r\n"
     payload = out.encode("latin-1") + body
+
+    if burst_blocked:
+        log_error("claude burst blocked host=%s path=%s limit=%d/%ds"
+                  % (host, path[:80], CLAUDE_BURST_LIMIT, CLAUDE_BURST_WINDOW_SEC))
+        reply = json.dumps({"error": "local burst limit", "retry_after": CLAUDE_BURST_WINDOW_SEC}).encode()
+        conn.sendall(("HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\n"
+                      "Content-Length: %d\r\nConnection: close\r\n\r\n" % len(reply)).encode() + reply)
+        return
 
     ups = connect_upstream(host, port)
     ups.sendall(payload)
