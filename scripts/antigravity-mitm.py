@@ -362,8 +362,10 @@ def main():
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(LISTEN)
     srv.listen(50)
-    print("MITM listening on %s:%d -> %s:%d  rewrite=%s"
-          % (LISTEN[0], LISTEN[1], UPSTREAM[0], UPSTREAM[1], REWRITE), flush=True)
+    boot_line = ("MITM listening on %s:%d -> %s:%d  rewrite=%s"
+                 % (LISTEN[0], LISTEN[1], UPSTREAM[0], UPSTREAM[1], REWRITE))
+    with open(os.path.join(BASE, "mitm.log"), "a", encoding="utf-8") as f:
+        f.write(boot_line + "\n")
     while True:
         c, a = srv.accept()
         threading.Thread(target=handle, args=(c, a), daemon=True).start()

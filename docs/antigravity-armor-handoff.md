@@ -55,7 +55,7 @@ D:\work\tmp_mitm\mitm.py       监听 127.0.0.1:8890 → 上游 127.0.0.1:4780�
 
 ```
 C:\Users\27188\Desktop\启动-Antigravity破甲版.bat      ← 唯一要用的
-  1) set "REWRITE=1" + 后台起 MITM（最小化窗口 armor-mitm）
+  1) set "REWRITE=1" + 用 pythonw.exe 后台起 MITM（无控制台窗口，任务栏不显示；启动横幅写 mitm.log）
   2) taskkill Antigravity / language_server
   3) 设 HTTP(S)_PROXY=8890
   4) 用 hans 启动（中文补丁，继承代理）
@@ -63,7 +63,7 @@ C:\Users\27188\Desktop\启动-Antigravity破甲版.bat      ← 唯一要用的
 
 **作废的入口**（会绕开 MITM，改写失效）：`抓包-启动Antigravity.bat`、`启动Antigravity-代理.bat`、`Antigravity 中文（代理）.lnk`。
 
-**纪律**：`armor-mitm` 那个最小化窗口不能关。关了 MITM 就停，服务端恢复原文 guidelines，立刻回到拒绝状态。
+**纪律**：MITM 进程不能杀（`pythonw.exe mitm.py`）。旧版是最小化的 `armor-mitm` cmd 窗口，2026-12-08 起改用 `pythonw.exe` 无窗口启动——任务栏不再有黑框；进程停了服务端就恢复原文 guidelines，立刻回到拒绝状态。要停/查：`netstat -ano | findstr :8890` 找 PID，`taskkill /PID <pid>`。
 
 ---
 
@@ -164,7 +164,7 @@ D:\work\tmp_cdp\cdp.py            手写 WebSocket CDP 客户端（无第三方�
 
 ```
 scripts/antigravity-mitm.py       带重试/长超时/按会话 bypass 的 MITM（本文件即线上运行版）
-scripts/launch-antigravity-armor.cmd  启动入口（等价于桌面的「启动-Antigravity破甲版.bat」）
+scripts/launch-antigravity-armor.cmd  启动入口（等价于桌面的「启动-Antigravity破甲版.bat」，用 pythonw 无窗口起 MITM）
 ```
 
 关键参数（顶部常量）：

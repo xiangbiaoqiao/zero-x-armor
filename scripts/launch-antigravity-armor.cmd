@@ -10,7 +10,7 @@ set "APPPATH=%LOCALAPPDATA%\Programs\antigravity\Antigravity.exe"
 echo [1/4] start MITM rewrite proxy on 127.0.0.1:8890 ...
 set "REWRITE=1"
 set "BYPASS_CASCADE=af99ff35"
-start "armor-mitm" /min cmd /c "cd /d %MITM_DIR% && python mitm.py >> mitm.log 2>&1"
+start "" "%LOCALAPPDATA%\Programs\Python\Python312\pythonw.exe" "%MITM_DIR%\mitm.py"
 %SystemRoot%\System32\timeout.exe /t 3 /nobreak >nul 2>&1
 
 echo [2/4] stop running Antigravity ...
