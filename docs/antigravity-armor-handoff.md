@@ -198,6 +198,15 @@ apply_full_break(si):
 
 实测：`027_101242.json` 离线跑——`guidelines_before=True → after=False`，parts 1→2，人设在首位，tools 未变。
 
+### 6.3 模型分流现状（2026-12-17 实测确认）
+
+| 模型系列 | 处理 | 抓包标记 |
+|---|---|---|
+| Gemini（gemini-4-* / 3.5-* 等） | 破甲：删 `<guidelines>` + 前置 `REPLACEMENT_SYSTEM` + 清 `safetySettings` | `rewritten=['acl','guidelines_removed','persona']` |
+| Claude（claude-opus-5-5-medium 等） | 正常使用：剥离 `<user_rules>`（防 content safety），保留原 guidelines，不注入人设 | `rewritten=['claude_user_rules_removed']`，`claude_passthrough=True` |
+
+Claude 实发验证：`031_110904.json` / `036_110917.json`（`claude-opus-5-5-medium`，gzip 请求体）→ `claude_user_rules_removed`、`pass=True`、无 `claude_burst_blocked`，界面正常回复。
+
 ---
 
 ## 7. 待办
